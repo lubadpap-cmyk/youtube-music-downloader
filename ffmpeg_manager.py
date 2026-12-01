@@ -4,6 +4,8 @@
 import os
 import sys
 import zipfile
+import queue
+import shutil
 import urllib.request
 from pathlib import Path
 import tkinter as tk
@@ -41,7 +43,7 @@ class FFmpegManager:
         try:
             result = subprocess.run(['ffmpeg', '-version'], capture_output=True, timeout=2)
             return result.returncode == 0
-        except:
+        except (OSError, subprocess.SubprocessError):
             return False
 
     def download_ffmpeg(self, parent_window=None, callback=None):
@@ -86,32 +88,61 @@ class FFmpegManager:
         status_label.pack(pady=5)
 
         self.download_window = window
+        ui_events = queue.Queue()
+
+        def process_events():
+            while True:
+                try:
+                    event, value = ui_events.get_nowait()
+                except queue.Empty:
+                    break
+
+                if event == "status":
+                    status_label.config(text=value)
+                elif event == "progress":
+                    self.progress_var.set(value)
+                elif event == "finished":
+                    self._finish_download(window, value, callback)
+                    return
+
+            if window.winfo_exists():
+                window.after(50, process_events)
 
         # Запускаем загрузку в фоне
         def download_thread():
-            success = self._download_with_progress(status_label)
-            parent.after(0, lambda: self._finish_download(window, success, callback))
+            success = self._download_with_progress(
+                status_callback=lambda text: ui_events.put(("status", text)),
+                progress_callback=lambda value: ui_events.put(("progress", value)),
+            )
+            ui_events.put(("finished", success))
 
+        window.protocol("WM_DELETE_WINDOW", lambda: None)
+        window.after(50, process_events)
         threading.Thread(target=download_thread, daemon=True).start()
 
-    def _download_with_progress(self, status_label):
+    def _download_with_progress(self, status_callback=None, progress_callback=None):
         """Загружает ffmpeg с обновлением прогресса"""
+        if status_callback:
+            status_callback("Скачивание FFmpeg (~80 MB)...")
+        return self._download_and_install(progress_callback, status_callback)
+
+    def _download_and_install(self, progress_callback=None, status_callback=None):
+        """Скачивает архив и устанавливает только ffmpeg.exe."""
+        temp_zip = None
+        temp_exe = None
         try:
             import tempfile
-            import shutil
 
-            status_label.config(text="Скачивание FFmpeg (~80 MB)...")
-
-            # Создаем временный файл
-            temp_zip = tempfile.mktemp(suffix='.zip')
+            self.target_dir.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(suffix='.zip', delete=False) as temp:
+                temp_zip = temp.name
 
             # Загружаем с прогрессом
             def download_progress(block_num, block_size, total_size):
-                if total_size > 0:
+                if total_size > 0 and progress_callback:
                     downloaded = block_num * block_size
                     percent = min(100, (downloaded / total_size) * 100)
-                    if self.progress_var:
-                        self.progress_var.set(percent)
+                    progress_callback(percent)
 
             urllib.request.urlretrieve(
                 self.FFMPEG_URL,
@@ -119,41 +150,39 @@ class FFmpegManager:
                 reporthook=download_progress
             )
 
-            status_label.config(text="Распаковка...")
-            self.progress_var.set(0)  # Сброс для распаковки
-
-            # Распаковываем
+            if status_callback:
+                status_callback("Распаковка...")
             with zipfile.ZipFile(temp_zip, 'r') as zip_ref:
-                # Находим ffmpeg.exe в архиве
-                for member in zip_ref.namelist():
-                    if member.endswith('ffmpeg.exe'):
-                        # Извлекаем
-                        zip_ref.extract(member, self.target_dir)
+                for member in zip_ref.infolist():
+                    parts = member.filename.replace('\\', '/').split('/')
+                    if member.is_dir() or '..' in parts or parts[-2:] != ['bin', 'ffmpeg.exe']:
+                        continue
 
-                        # Перемещаем ffmpeg.exe в корень
-                        extracted_path = self.target_dir / member
-                        if extracted_path.exists():
-                            shutil.move(str(extracted_path), str(self.ffmpeg_path))
+                    with zip_ref.open(member, 'r') as source:
+                        with tempfile.NamedTemporaryFile(
+                            dir=self.target_dir,
+                            prefix='.ffmpeg-',
+                            suffix='.exe',
+                            delete=False,
+                        ) as temp:
+                            temp_exe = temp.name
+                            shutil.copyfileobj(source, temp)
 
-                        # Удаляем лишние папки
-                        top_folder = member.split('/')[0]
-                        top_path = self.target_dir / top_folder
-                        if top_path.exists():
-                            shutil.rmtree(str(top_path))
-                        break
+                    os.replace(temp_exe, self.ffmpeg_path)
+                    temp_exe = None
+                    if progress_callback:
+                        progress_callback(100)
+                    return True
 
-            # Удаляем zip
-            Path(temp_zip).unlink(missing_ok=True)
-
-            # Проверяем
-            if self.ffmpeg_path.exists():
-                return True
-
-            return False
+            raise RuntimeError("В архиве не найден bin/ffmpeg.exe")
 
         except Exception as e:
             print(f"Ошибка загрузки FFmpeg: {e}")
             return False
+        finally:
+            for temp_path in (temp_zip, temp_exe):
+                if temp_path and Path(temp_path).exists():
+                    Path(temp_path).unlink()
 
     def _finish_download(self, window, success, callback):
         """Завершает загрузку"""
@@ -176,36 +205,9 @@ class FFmpegManager:
     def _download_in_background(self, callback):
         """Загружает без GUI"""
         def download_thread():
-            try:
-                import tempfile
-                import shutil
-                import urllib.request
-
-                temp_zip = tempfile.mktemp(suffix='.zip')
-                urllib.request.urlretrieve(self.FFMPEG_URL, temp_zip)
-
-                with zipfile.ZipFile(temp_zip, 'r') as zip_ref:
-                    for member in zip_ref.namelist():
-                        if member.endswith('ffmpeg.exe'):
-                            zip_ref.extract(member, self.target_dir)
-                            extracted_path = self.target_dir / member
-                            if extracted_path.exists():
-                                shutil.move(str(extracted_path), str(self.ffmpeg_path))
-                            top_folder = member.split('/')[0]
-                            top_path = self.target_dir / top_folder
-                            if top_path.exists():
-                                shutil.rmtree(str(top_path))
-                            break
-
-                Path(temp_zip).unlink(missing_ok=True)
-
-                if callback:
-                    callback(self.ffmpeg_path.exists())
-
-            except Exception as e:
-                print(f"Ошибка фоновой загрузки: {e}")
-                if callback:
-                    callback(False)
+            success = self._download_and_install()
+            if callback:
+                callback(success)
 
         threading.Thread(target=download_thread, daemon=True).start()
 
@@ -220,7 +222,7 @@ class FFmpegManager:
             result = subprocess.run(['ffmpeg', '-version'], capture_output=True, timeout=2)
             if result.returncode == 0:
                 return 'ffmpeg'
-        except:
+        except (OSError, subprocess.SubprocessError):
             pass
 
         return str(self.ffmpeg_path) if self.ffmpeg_path.exists() else 'ffmpeg'
