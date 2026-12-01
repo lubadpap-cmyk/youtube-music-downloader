@@ -138,12 +138,16 @@ class YouTubeMusicDownloader:
 
     def is_playlist(self, url):
         """Проверяет, является ли URL плейлистом"""
+        if not self._is_youtube_url(url):
+            return False
         parsed = urlparse(url)
         query = parse_qs(parsed.query)
-        return 'list' in query and query['list']
+        return bool(query.get('list'))
 
     def get_playlist_info(self, url):
         """Получает информацию о плейлисте"""
+        if not self._is_youtube_url(url):
+            return None
         try:
             ydl_opts = {
                 'quiet': True,
@@ -158,16 +162,39 @@ class YouTubeMusicDownloader:
             }
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=False)
-                entries = info.get('entries', [])
+                entries = info.get('entries') or []
+                playlist_entries = []
+                for entry in entries:
+                    if not entry:
+                        continue
+                    entry_url = self._get_playlist_entry_url(entry)
+                    if entry_url:
+                        playlist_entries.append({
+                            'url': entry_url,
+                            'title': entry.get('title', 'Unknown'),
+                        })
                 return {
                     'title': info.get('title', 'Unknown Playlist'),
                     'uploader': info.get('uploader', 'Unknown'),
-                    'count': len(entries),
-                    'entries': [{'url': e.get('url', e.get('webpage_url', '')), 'title': e.get('title', 'Unknown')} for e in entries if e]
+                    'count': len(playlist_entries),
+                    'entries': playlist_entries
                 }
         except Exception as e:
             print(f"Ошибка получения плейлиста: {e}")
             return None
+
+    def _get_playlist_entry_url(self, entry):
+        """Converts yt-dlp's flat playlist entry into a usable YouTube URL."""
+        for candidate in (entry.get('webpage_url'), entry.get('url')):
+            if isinstance(candidate, str) and self._is_youtube_url(candidate):
+                return candidate
+
+        video_id = entry.get('id') or entry.get('url')
+        if video_id and urlparse(str(video_id)).scheme in ('http', 'https'):
+            return ''
+        if video_id:
+            return f"https://www.youtube.com/watch?v={video_id}"
+        return ''
 
     def add_to_queue(self, url, quality='192'):
         """Добавляет URL в очередь"""
@@ -200,22 +227,37 @@ class YouTubeMusicDownloader:
         url = url.strip()
         parsed = urlparse(url)
         query = parse_qs(parsed.query)
+        hostname = (parsed.hostname or '').lower()
 
-        if 'music.youtube.com' in parsed.netloc and 'v' in query and query['v']:
+        if hostname == 'music.youtube.com' and 'v' in query and query['v']:
             return f"https://www.youtube.com/watch?v={query['v'][0]}"
 
-        if 'v' in query and query['v']:
+        if hostname in ('youtube.com', 'www.youtube.com', 'm.youtube.com') and 'v' in query and query['v']:
             return f"https://www.youtube.com/watch?v={query['v'][0]}"
 
-        if parsed.netloc in ('youtu.be', 'www.youtu.be') and parsed.path:
-            video_id = parsed.path.lstrip('/')
+        if hostname in ('youtu.be', 'www.youtu.be') and parsed.path:
+            video_id = parsed.path.strip('/').split('/')[0]
             return f"https://www.youtube.com/watch?v={video_id}"
 
-        if '/shorts/' in parsed.path:
+        if hostname in ('youtube.com', 'www.youtube.com', 'm.youtube.com') and '/shorts/' in parsed.path:
             video_id = parsed.path.split('/shorts/')[-1].split('/')[0]
             return f"https://www.youtube.com/watch?v={video_id}"
 
         return url
+
+    @staticmethod
+    def _is_youtube_url(url):
+        if not isinstance(url, str):
+            return False
+        parsed = urlparse(url.strip())
+        hostname = (parsed.hostname or '').lower()
+        return (
+            parsed.scheme in ('http', 'https')
+            and hostname in (
+                'youtube.com', 'www.youtube.com', 'm.youtube.com',
+                'music.youtube.com', 'youtu.be', 'www.youtu.be',
+            )
+        )
 
     def _get_download_opts(self, quality, format_str):
         """Создает опции скачивания с указанным форматом"""
@@ -291,7 +333,7 @@ class YouTubeMusicDownloader:
         if not url.strip():
             return False, "URL не может быть пустым"
 
-        if 'youtube' not in url.lower() and 'youtu.be' not in url.lower():
+        if not self._is_youtube_url(url):
             return False, "Ссылка должна быть с YouTube"
 
         self.is_downloading = True
@@ -384,6 +426,8 @@ class YouTubeMusicDownloader:
         self.download_path.mkdir(parents=True, exist_ok=True)
 
     def get_video_info(self, url):
+        if not self._is_youtube_url(url):
+            return None
         try:
             url = self._sanitize_url(url)
             ydl_opts = {
@@ -467,8 +511,13 @@ class YouTubeMusicDownloader:
         # Получаем путь к ffmpeg
         ffmpeg_path = self._get_ffmpeg_path()
 
-        # Создаем временный файл
-        temp_file = tempfile.mktemp(suffix=filepath.suffix)
+        with tempfile.NamedTemporaryFile(
+            dir=filepath.parent,
+            prefix=f".{filepath.stem}-",
+            suffix=filepath.suffix,
+            delete=False,
+        ) as temp:
+            temp_file = temp.name
 
         try:
             # FFmpeg loudnorm фильтр для нормализации к стандарту EBU R128
@@ -500,52 +549,50 @@ class YouTubeMusicDownloader:
                 return True
             else:
                 print(f"❌ Ошибка нормализации: {result.stderr[:200]}")
-                if Path(temp_file).exists():
-                    Path(temp_file).unlink()
                 return False
 
         except subprocess.TimeoutExpired:
             print("⏱️ Таймаут нормализации (5 минут)")
-            if Path(temp_file).exists():
-                Path(temp_file).unlink()
             return False
         except Exception as e:
             print(f"❌ Ошибка нормализации: {e}")
+            return False
+        finally:
             if Path(temp_file).exists():
                 Path(temp_file).unlink()
-            return False
 
     def _find_downloaded_file(self, info, base_path):
         """Находит скачанный файл по информации из yt-dlp"""
         title = info.get('title', 'Unknown')
         artist = info.get('artist') or info.get('uploader', 'Unknown Artist')
+        candidates = []
+
+        # yt-dlp reports the final path when available; prefer it over guessing.
+        filepath = info.get('filepath')
+        if filepath:
+            candidates.append(Path(filepath))
+        for download in info.get('requested_downloads') or []:
+            filepath = download.get('filepath')
+            if filepath:
+                candidates.append(Path(filepath))
 
         # Возможные пути к файлу
         if self.use_folder_structure:
             # Структура: Исполнитель/Альбом/Трек.mp3
             album = info.get('album') or info.get('playlist_title') or 'Unknown Album'
-            possible_paths = [
+            candidates.extend([
                 Path(base_path) / self._sanitize_path(artist) / self._sanitize_path(album) / f"{self._sanitize_path(title)}.mp3",
                 Path(base_path) / artist / album / f"{title}.mp3",
-            ]
+            ])
         else:
-            possible_paths = [
+            candidates.extend([
                 Path(base_path) / f"{self._sanitize_path(artist)} - {self._sanitize_path(title)}.mp3",
                 Path(base_path) / f"{artist} - {title}.mp3",
-            ]
+            ])
 
-        # Ищем файл
-        for path in possible_paths:
-            if path.exists():
+        for path in candidates:
+            if path.suffix.lower() == '.mp3' and path.exists():
                 return path
-
-        # Ищем по шаблону
-        base = Path(base_path)
-        for pattern in ["*.mp3", "**/*.mp3"]:
-            files = list(base.glob(pattern))
-            if files:
-                # Берем самый новый файл
-                return max(files, key=lambda p: p.stat().st_mtime)
 
         return None
 
@@ -553,13 +600,22 @@ class YouTubeMusicDownloader:
         """Очищает имя для использования в пути"""
         # Удаляем недопустимые символы для Windows
         name = re.sub(r'[<>:"/\\|?*]', '', str(name))
+        name = name.rstrip('. ')
         return name.strip()[:100]
 
     def update_yt_dlp(self):
+        if getattr(sys, 'frozen', False):
+            return False
+
         try:
             import subprocess
-            subprocess.run(['pip', 'install', '--upgrade', 'yt-dlp'],
-                           capture_output=True, timeout=60)
+            subprocess.run(
+                [sys.executable, '-m', 'pip', 'install', '--upgrade', 'yt-dlp'],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=True,
+            )
             return True
         except Exception:
             return False
