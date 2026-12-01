@@ -62,7 +62,7 @@ def build_exe():
 
     # FFmpeg будет скачан автоматически при первом запуске
     # или пользователь может положить ffmpeg.exe рядом с программой
-    print("ℹ️  FFmpeg будет скачан автоматически при первом запуске (~80 MB)")
+    print("ℹ️  FFmpeg будет скачан автоматически при первом запуске (~35 MB)")
     print("   Или пользователь может положить ffmpeg.exe рядом с .exe")
 
     # Формируем команду PyInstaller
@@ -115,7 +115,7 @@ def create_install_instructions(ffmpeg_included=False):
 
 Просто запустите YouTubeMusicDownloader.exe
 
-При первом запуске программа автоматически скачает FFmpeg (~80 MB).
+При первом запуске программа автоматически скачает FFmpeg (~35 MB).
 Это необходимо для конвертации видео в MP3.
 
 Функции:
@@ -129,8 +129,8 @@ def create_install_instructions(ffmpeg_included=False):
 • 📁 Структура папок: Исполнитель/Альбом/Трек.mp3
 
 Если автоматическая загрузка не сработала:
-1. Скачайте FFmpeg: https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
-2. Распакуйте ffmpeg.exe в папку с программой
+1. Скачайте essentials build: https://www.gyan.dev/ffmpeg/builds/
+2. Проверьте SHA-256 по ссылке рядом с архивом и распакуйте ffmpeg.exe в папку с программой
 """
 
     readme_path = Path("dist") / "README_INSTALL.txt"
