@@ -57,7 +57,7 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-FFmpeg is required to convert audio. The app can offer to download it on startup; alternatively, install FFmpeg separately and add it to `PATH`.
+FFmpeg is required to convert audio. The app can offer to download the essentials build from Gyan, a Windows build source linked by FFmpeg's download page (about 35 MB), and verifies its SHA-256 checksum before installation. The small 7-Zip extractor is downloaded from the official 7-Zip GitHub release and is also SHA-256 verified.
 
 ## Build
 
@@ -82,7 +82,7 @@ Change the folder in the app. When artist/album organization is enabled, downloa
 
 ### FFmpeg not found
 
-Restart the app and accept the automatic installation prompt, or install FFmpeg manually. You can place `ffmpeg.exe` next to the app or add it to `PATH`.
+Restart the app and accept the automatic installation prompt, or download the essentials build from [FFmpeg's Windows builds page](https://www.gyan.dev/ffmpeg/builds/). The app checks the archive's SHA-256 before installation. You can place `ffmpeg.exe` next to the app or add it to `PATH`.
 
 ### Error 403 or a video will not download
 
