@@ -1,6 +1,8 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, scrolledtext
 import threading
+import queue
+import sys
 from pathlib import Path
 from downloader import YouTubeMusicDownloader
 from ffmpeg_manager import check_and_install_ffmpeg, FFmpegManager
@@ -27,6 +29,9 @@ class YouTubeMusicDownloaderApp:
         downloads_folder = str(Path.home() / "Music" / "YouTube-Downloads")
         self.downloader = YouTubeMusicDownloader(downloads_folder)
         self.download_thread = None
+        self._ui_events = queue.Queue()
+        self._operation_active = False
+        self._update_running = False
         
         self.setup_ui()
         self.update_progress()
@@ -253,7 +258,9 @@ class YouTubeMusicDownloaderApp:
         self.log_text.insert(tk.END, message + "\n")
         self.log_text.see(tk.END)  # Автоскролл в конец
         self.log_text.config(state=tk.DISABLED)
-        self.root.update()
+
+    def _post_to_ui(self, callback, *args):
+        self._ui_events.put((callback, args))
 
     def paste_url(self, event=None):
         """Вставляет URL из буфера обмена"""
@@ -303,11 +310,12 @@ class YouTubeMusicDownloaderApp:
             messagebox.showwarning("Ошибка", "Пожалуйста, введите ссылку YouTube!")
             return
         
-        if self.downloader.is_downloading:
+        if self._operation_active or self._update_running:
             messagebox.showwarning("Внимание", "Уже идет скачивание!")
             return
         
         quality = self.quality_var.get()
+        self._operation_active = True
         
         # Отключаем кнопку
         self.download_btn.config(state=tk.DISABLED)
@@ -324,46 +332,71 @@ class YouTubeMusicDownloaderApp:
 
     def _download_thread(self, url, quality):
         """Функция для запуска скачивания в отдельном потоке"""
-        # Сначала получаем информацию о видео
-        self.log_message("ℹ️ Получаю информацию о видео...")
-        info = self.downloader.get_video_info(url)
-        
-        if info:
-            duration_min = info['duration'] // 60
-            self.log_message(f"📝 Название: {info['title']}")
-            self.log_message(f"👤 Автор: {info['uploader']}")
-            self.log_message(f"⏱️ Длительность: {duration_min} мин")
-        
-        success, message = self.downloader.download_music(url, quality)
-        
+        self._post_to_ui(self.log_message, "ℹ️ Получаю информацию о видео...")
+        try:
+            info = self.downloader.get_video_info(url)
+            if info:
+                duration_min = info['duration'] // 60
+                self._post_to_ui(self.log_message, f"📝 Название: {info['title']}")
+                self._post_to_ui(self.log_message, f"👤 Автор: {info['uploader']}")
+                self._post_to_ui(self.log_message, f"⏱️ Длительность: {duration_min} мин")
+
+            success, message = self.downloader.download_music(url, quality)
+        except Exception as e:
+            self._post_to_ui(self._finish_download, False, f"Не удалось выполнить загрузку: {e}")
+            return
+
+        self._post_to_ui(self._finish_download, success, message)
+
+    def _finish_download(self, success, message):
+        """Обновляет интерфейс после завершения загрузки."""
+        self._operation_active = False
+        self.download_btn.config(state=tk.NORMAL)
         if success:
             self.log_message(f"✅ {message}")
             messagebox.showinfo("Успех", message)
         else:
             self.log_message(f"❌ {message}")
             messagebox.showerror("Ошибка скачивания", message)
-        
-        self.download_btn.config(state=tk.NORMAL)
 
     def update_yt_dlp(self):
         """Обновляет yt-dlp"""
+        if self._operation_active or self._update_running:
+            messagebox.showwarning("Внимание", "Дождитесь завершения текущей операции.")
+            return
+
+        self._update_running = True
         self.update_btn.config(state=tk.DISABLED)
         self.log_message("🔄 Обновляю yt-dlp...")
         
         def update_thread():
-            if self.downloader.update_yt_dlp():
-                self.log_message("✅ yt-dlp успешно обновлен!")
-                messagebox.showinfo("Успех", "yt-dlp обновлен! Перезагрузите приложение.")
-            else:
-                self.log_message("❌ Ошибка при обновлении yt-dlp")
-                messagebox.showerror("Ошибка", "Не удалось обновить yt-dlp")
-            
-            self.update_btn.config(state=tk.NORMAL)
+            success = self.downloader.update_yt_dlp()
+            self._post_to_ui(self._finish_update, success)
         
         threading.Thread(target=update_thread, daemon=True).start()
 
+    def _finish_update(self, success):
+        self._update_running = False
+        self.update_btn.config(state=tk.NORMAL)
+        if success:
+            self.log_message("✅ yt-dlp успешно обновлен!")
+            messagebox.showinfo("Успех", "yt-dlp обновлен! Перезагрузите приложение.")
+        elif getattr(sys, 'frozen', False):
+            self.log_message("⚠️ Обновление yt-dlp не поддерживается в собранной версии.")
+            messagebox.showwarning("Недоступно", "Для обновления скачайте новую версию приложения.")
+        else:
+            self.log_message("❌ Ошибка при обновлении yt-dlp")
+            messagebox.showerror("Ошибка", "Не удалось обновить yt-dlp")
+
     def update_progress(self):
         """Обновляет прогресс-бар"""
+        while True:
+            try:
+                callback, args = self._ui_events.get_nowait()
+            except queue.Empty:
+                break
+            callback(*args)
+
         progress = self.downloader.current_progress
         self.progress_var.set(progress)
         self.progress_percent_label.config(text=f"{progress}%")
@@ -394,19 +427,27 @@ class YouTubeMusicDownloaderApp:
             return
 
         quality = self.quality_var.get()
+        if self.source_var.get() == "playlist" and self.downloader.is_playlist(url):
+            self._handle_playlist(url, quality)
+            return
+
         size = self.downloader.add_to_queue(url, quality)
         self.update_queue_label()
         self.log_message(f"➕ Добавлено в очередь ({size}): {url[:50]}...")
 
-        # Если это плейлист, предлагаем загрузить все
-        if self.source_var.get() == "playlist" and self.downloader.is_playlist(url):
-            self._handle_playlist(url, quality)
-
     def _handle_playlist(self, url, quality):
         """Обрабатывает плейлист"""
         self.log_message("📋 Обнаружен плейлист, получаю информацию...")
-        playlist_info = self.downloader.get_playlist_info(url)
+        self.add_queue_btn.config(state=tk.DISABLED)
 
+        def playlist_thread():
+            playlist_info = self.downloader.get_playlist_info(url)
+            self._post_to_ui(self._show_playlist_prompt, playlist_info, quality)
+
+        threading.Thread(target=playlist_thread, daemon=True).start()
+
+    def _show_playlist_prompt(self, playlist_info, quality):
+        self.add_queue_btn.config(state=tk.NORMAL)
         if not playlist_info:
             self.log_message("❌ Не удалось получить информацию о плейлисте")
             return
@@ -430,30 +471,42 @@ class YouTubeMusicDownloaderApp:
             messagebox.showwarning("Очередь пуста", "Добавьте ссылки в очередь!")
             return
 
-        if self.downloader.is_downloading:
+        if self._operation_active or self._update_running:
             messagebox.showwarning("Внимание", "Уже идет скачивание!")
             return
 
+        self._operation_active = True
         self.download_btn.config(state=tk.DISABLED)
         self.log_message(f"▶️ Начинаю скачивание очереди ({self.downloader.get_queue_size()} треков)...")
 
         def queue_thread():
             def progress_callback(msg):
-                self.log_message(msg)
-                self.update_queue_label()
+                self._post_to_ui(self.log_message, msg)
+                self._post_to_ui(self.update_queue_label)
 
-            results = self.downloader.process_queue(progress_callback)
+            try:
+                results = self.downloader.process_queue(progress_callback)
+            except Exception as e:
+                self._post_to_ui(self._finish_queue, None, str(e))
+                return
 
-            # Итоги
-            success_count = sum(1 for r in results if r['success'])
-            fail_count = len(results) - success_count
-
-            self.log_message(f"✅ Завершено: {success_count} успешно, {fail_count} ошибок")
-            messagebox.showinfo("Готово", f"Скачано: {success_count} из {len(results)}")
-            self.update_queue_label()
-            self.download_btn.config(state=tk.NORMAL)
+            self._post_to_ui(self._finish_queue, results, None)
 
         threading.Thread(target=queue_thread, daemon=True).start()
+
+    def _finish_queue(self, results, error):
+        self._operation_active = False
+        self.download_btn.config(state=tk.NORMAL)
+        self.update_queue_label()
+        if error:
+            self.log_message(f"❌ Ошибка обработки очереди: {error}")
+            messagebox.showerror("Ошибка", error)
+            return
+
+        success_count = sum(1 for item in results if item['success'])
+        fail_count = len(results) - success_count
+        self.log_message(f"✅ Завершено: {success_count} успешно, {fail_count} ошибок")
+        messagebox.showinfo("Готово", f"Скачано: {success_count} из {len(results)}")
 
     def update_queue_label(self):
         """Обновляет счетчик очереди"""
@@ -535,7 +588,7 @@ class YouTubeMusicDownloaderApp:
 
         def search_thread():
             results = self.downloader.search_youtube(query, max_results=10)
-            self.root.after(0, lambda: self._show_search_results(results, query))
+            self._post_to_ui(self._show_search_results, results, query)
 
         threading.Thread(target=search_thread, daemon=True).start()
 
