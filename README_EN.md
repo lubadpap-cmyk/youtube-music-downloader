@@ -1,254 +1,104 @@
 <div align="center">
 
-# 🎵 YouTube Music Downloader
+# YouTube Music Downloader
+
+**A Windows desktop app for saving audio from YouTube and YouTube Music as MP3.**
+
+Search, playlists, a download queue, album artwork, and metadata in one simple interface.
+
+[Download](https://github.com/lubadpap-cmyk/youtube-music-downloader/releases/latest) · [Features](#features) · [Installation](#installation) · [Build](#build) · [Русский](README.md)
 
 [![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://python.org)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Windows](https://img.shields.io/badge/Windows-10%2F11-brightgreen.svg)]()
-[![Release](https://img.shields.io/github/v/release/lubadpap-cmyk/youtube-music-downloader)](../../releases)
-
-**A user-friendly desktop application for downloading music from YouTube and YouTube Music in high-quality MP3 format with metadata, album artwork, and automatic FFmpeg installation.**
-
-Perfect for music lovers who want to build their offline music library with proper organization and audio quality.
-
-[🚀 Download](#-installation) • [📖 Features](#-features) • [🛠️ Build](#-building-exe) • [🌐 Русский](README.md) • [📄 License](LICENSE)
+[![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4.svg)](https://www.microsoft.com/windows)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 </div>
 
 ---
 
-## 📋 About
+## Contents
 
-YouTube Music Downloader is a free, open-source GUI application that makes downloading music from YouTube simple and efficient. Built with Python and tkinter, it features a clean interface, smart organization, and professional audio processing.
+- [Features](#features)
+- [Installation](#installation)
+- [Build](#build)
+- [Download location](#download-location)
+- [Troubleshooting](#troubleshooting)
+- [Project documents](#project-documents)
 
-### Why choose this downloader?
-- ✅ **No FFmpeg hassle** — auto-downloads on first run
-- ✅ **Smart organization** — Artist/Album/Track structure
-- ✅ **Professional audio** — EBU R128 volume normalization
-- ✅ **Bilingual** — English & Russian interface
-- ✅ **Playlist support** — Download entire playlists in one go
-- ✅ **Modern UI** — Drag & drop, search, download queue
-
----
-
-## 📸 Screenshots
-
-*Application interface with search, download queue, and history support*
-
----
-
-## ✨ Features
+## Features
 
 | Feature | Description |
-|---------|-------------|
-| 🎵 **MP3 Download** | YouTube and YouTube Music in high quality |
-| 🔍 **Built-in Search** | Search songs without browser |
-| 📎 **Drag & Drop** | Drop links directly into the window |
-| ⬇️ **Download Queue** | Add multiple URLs and download sequentially |
-| 📋 **Playlists** | Download all tracks from a playlist |
-| 📜 **History** | List of downloads with "Download again" button |
-| 📁 **Folder Structure** | `Artist/Album/Track.mp3` organization |
-| 🔊 **Volume Normalization** | EBU R128 standard via FFmpeg |
-| 🎨 **Metadata** | ID3 tags and album artwork |
-| 🔄 **Fallback Formats** | Automatic alternative format selection on errors |
+|---|---|
+| MP3 downloads | Choose an encoder bitrate from 128 to 320 kbps |
+| Search | Find videos without leaving the app |
+| Playlists and queue | Add individual tracks or entire playlists |
+| Metadata | Save tags and artwork when available |
+| File organization | Sort into artist and album folders, or use one folder |
+| Volume normalization | Optional FFmpeg audio processing |
+| History | Review downloads and select a link again |
+| Interface | English and Russian; drag and drop when the optional support is installed |
 
-### Audio Quality
-- 128 kbps — economical
-- **192 kbps — standard (recommended)**
-- 256 kbps — high quality
-- 320 kbps — maximum quality
+## Installation
 
----
+### Windows release
 
-## 🚀 Installation
+1. Download the latest build from [Releases](https://github.com/lubadpap-cmyk/youtube-music-downloader/releases/latest).
+2. Run `YouTubeMusicDownloader.exe`.
+3. If prompted, allow the app to download FFmpeg.
 
-### For Windows Users (Recommended)
+### Run from source
 
-1. Download the latest release from [Releases](../../releases)
-2. Run `YouTubeMusicDownloader.exe`
-3. On first launch, the app will automatically download FFmpeg (~80 MB)
-4. Done!
+Python 3.8 or newer and Windows 10/11 are required.
 
-> 💡 **FFmpeg downloads automatically!** Just run the .exe file.
-
-### For Developers (from source)
-
-**Requirements:**
-- Python 3.8+
-- FFmpeg (for MP3 conversion)
-
-**Installation:**
-```bash
-# Clone repository
+```powershell
 git clone https://github.com/lubadpap-cmyk/youtube-music-downloader.git
 cd youtube-music-downloader
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Install FFmpeg
-# Windows: winget install Gyan.FFmpeg or download from https://ffmpeg.org/download.html
-# macOS:   brew install ffmpeg
-# Linux:   sudo apt-get install ffmpeg
-```
-
-**Run:**
-```bash
+python -m pip install -r requirements.txt
 python main.py
 ```
 
----
+FFmpeg is required to convert audio. The app can offer to download it on startup; alternatively, install FFmpeg separately and add it to `PATH`.
 
-## 🛠️ Building .exe
+## Build
 
-### Automatic Build
-
-```bash
-# Install PyInstaller
-pip install pyinstaller
-
-# Build
+```powershell
+python -m pip install -r requirements-dev.txt
 python build_exe.py
-# or simply
-call build.bat
 ```
 
-### Manual Build
+The executable is created at `dist\YouTubeMusicDownloader.exe`. To update yt-dlp in a packaged build, download the latest app release.
 
-```bash
-pyinstaller --onefile --windowed --name YouTubeMusicDownloader --collect-all yt_dlp main.py
+## Download location
+
+By default, files are saved to:
+
+```text
+%USERPROFILE%\Music\YouTube-Downloads
 ```
 
-**Result:** `dist/YouTubeMusicDownloader.exe`
+Change the folder in the app. When artist/album organization is enabled, downloads are placed in matching subfolders.
 
-### 📦 Distribution
+## Troubleshooting
 
-**Option 1 — .exe only (online):**
-Send just the `YouTubeMusicDownloader.exe` file — FFmpeg will download automatically.
+### FFmpeg not found
 
-**Option 2 — With FFmpeg (offline):**
-```
-📦 YouTubeMusicDownloader/
-├── YouTubeMusicDownloader.exe
-├── ffmpeg.exe  ← place alongside for offline use
-└── README.txt
-```
+Restart the app and accept the automatic installation prompt, or install FFmpeg manually. You can place `ffmpeg.exe` next to the app or add it to `PATH`.
 
----
+### Error 403 or a video will not download
 
-## 📂 Project Structure
+When running from source, update yt-dlp in the same Python environment:
 
-```
-youtube-music-downloader/
-├── main.py                 # Main file (GUI)
-├── downloader.py           # Download logic
-├── ffmpeg_manager.py       # Auto-download FFmpeg
-├── build_exe.py           # Build script
-├── build.bat              # Quick build for Windows
-├── requirements.txt        # Main dependencies
-├── requirements-dev.txt   # Development dependencies
-├── README.md              # Russian documentation
-├── README_EN.md           # English documentation (this file)
-├── LICENSE                # MIT License
-└── .gitignore             # Git exclusions
+```powershell
+python -m pip install --upgrade yt-dlp
 ```
 
-### Where Downloaded Files Are Saved
+For the packaged `.exe`, download the latest build from [Releases](https://github.com/lubadpap-cmyk/youtube-music-downloader/releases/latest).
 
-Default location:
-```
-Windows: C:\Users\[NAME]\Music\YouTube-Downloads\
-Linux:   ~/Music/YouTube-Downloads/
-macOS:   ~/Music/YouTube-Downloads/
-```
+## Project documents
 
-With folder structure enabled:
-```
-YouTube-Downloads/
-├── The Beatles/
-│   ├── Abbey Road/
-│   │   └── Come Together.mp3
-│   └── Let It Be/
-│       └── Across The Universe.mp3
-└── Queen/
-    └── A Night at the Opera/
-        └── Bohemian Rhapsody.mp3
-```
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Changelog](CHANGELOG.md)
+- [MIT License](LICENSE)
 
----
-
-## 🔗 Usage Examples
-
-### URLs
-- `https://www.youtube.com/watch?v=dQw4w9WgXcQ`
-- `https://music.youtube.com/watch?v=dQw4w9WgXcQ`
-- `https://youtube.com/shorts/dQw4w9WgXcQ`
-- `https://www.youtube.com/playlist?list=PLAYLIST_ID`
-
-### Hotkeys
-- `Ctrl+V` — Paste URL
-- `Ctrl+C` — Copy URL
-- `Enter` in search field — Search
-
----
-
-## 🐛 Troubleshooting
-
-### FFmpeg Not Found
-The app will automatically download FFmpeg on first launch. If this fails:
-1. Download manually: https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
-2. Extract `ffmpeg.exe` to the app folder
-3. Restart
-
-### Error 403 / "Forbidden"
-YouTube updated their protection. Try:
-1. Click "🔄 Update" button in the app
-2. Or update yt-dlp: `pip install -U yt-dlp`
-
-### App Won't Start on Windows
-Install [Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe)
-
----
-
-## 🤝 Contributing
-
-We welcome contributions! Here's how you can help:
-
-1. 🐛 [Report a bug](../../issues/new)
-2. 💡 [Suggest an enhancement](../../issues/new)
-3. 📝 [Submit a Pull Request](../../pulls)
-
-### TODO / Ideas for Improvement
-- [ ] macOS and Linux support
-- [ ] Dark theme interface
-- [ ] YouTube Music API integration for playlists
-- [ ] Auto-update feature
-- [ ] Proxy support
-
----
-
-## 🌐 Languages
-
-This app supports multiple languages:
-- 🇷🇺 Russian (Русский)
-- 🇬🇧 English
-
-Language can be changed in the app settings.
-
----
-
-## 📄 License
-
-This project is licensed under [MIT](LICENSE).
-
-**Disclaimer:** This program is intended for personal use only. Please respect copyright laws.
-
----
-
-<div align="center">
-
-**⭐ Like this project? Star it on GitHub!**
-
-[🔝 Back to Top](#-youtube-music-downloader)
-
-</div>
+> Use this app in accordance with applicable laws, platform terms, and the rights of content creators.
