@@ -1,252 +1,104 @@
-README
-Contributing
-MIT license
-Security
-""" Менеджер для автоматической загрузки и установки FFmpeg """ import os import sys import zipfile import queue import shutil import urllib.request from pathlib import Path import tkinter as tk from tkinter import ttk, messagebox import threading
+<div align="center">
 
-class FFmpegManager: """Управляет загрузкой и установкой FFmpeg"""
+# YouTube Music Downloader
 
-# URL для скачивания FFmpeg (essentials build - минимальный)
-FFMPEG_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+**Приложение для Windows, которое помогает сохранять аудио с YouTube и YouTube Music в MP3.**
 
-def __init__(self, target_dir=None):
-    if target_dir:
-        self.target_dir = Path(target_dir)
-    else:
-        # Для .exe - рядом с exe, для Python - в папке проекта
-        if getattr(sys, 'frozen', False):
-            self.target_dir = Path(sys.executable).parent
-        else:
-            self.target_dir = Path(__file__).parent
+Поиск, плейлисты, очередь загрузок, обложки и метаданные — в одном простом интерфейсе.
 
-    self.ffmpeg_path = self.target_dir / "ffmpeg.exe"
-    self.download_window = None
-    self.progress_var = None
+[Скачать](../../releases/latest) · [Возможности](#возможности) · [Установка](#установка) · [Сборка](#сборка) · [English](README_EN.md)
 
-def is_installed(self):
-    """Проверяет установлен ли ffmpeg"""
-    if self.ffmpeg_path.exists():
-        return True
+[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://python.org)
+[![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4.svg)](https://www.microsoft.com/windows)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-    # Проверяем в PATH
-    import subprocess
-    try:
-        result = subprocess.run(['ffmpeg', '-version'], capture_output=True, timeout=2)
-        return result.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+</div>
 
-def download_ffmpeg(self, parent_window=None, callback=None):
-    """Загружает ffmpeg с показом прогресса"""
-    if self.is_installed():
-        if callback:
-            callback(True)
-        return True
+---
 
-    # Создаем окно загрузки
-    if parent_window:
-        self._show_download_window(parent_window, callback)
-    else:
-        # Загрузка без GUI
-        self._download_in_background(callback)
+## Навигация
 
-    return None  # Асинхронно
+- [Возможности](#возможности)
+- [Установка](#установка)
+- [Сборка](#сборка)
+- [Папка загрузок](#папка-загрузок)
+- [Решение проблем](#решение-проблем)
+- [Документы проекта](#документы-проекта)
 
-def _show_download_window(self, parent, callback):
-    """Показывает окно с прогрессом загрузки"""
-    window = tk.Toplevel(parent)
-    window.title("📥 Загрузка FFmpeg")
-    window.geometry("400x150")
-    window.resizable(False, False)
-    window.transient(parent)
-    window.grab_set()
+## Возможности
 
-    # Центрируем окно
-    window.update_idletasks()
-    x = (window.winfo_screenwidth() // 2) - (400 // 2)
-    y = (window.winfo_screenheight() // 2) - (150 // 2)
-    window.geometry(f"+{x}+{y}")
+| Возможность | Описание |
+|---|---|
+| Загрузка MP3 | Выбор качества от 128 до 320 kbps |
+| Поиск | Поиск видео прямо в приложении |
+| Плейлисты и очередь | Добавление отдельных треков или целых плейлистов |
+| Метаданные | Сохранение тегов и обложки, если они доступны |
+| Организация файлов | По исполнителю и альбому или в одной папке |
+| Нормализация громкости | Опциональная обработка через FFmpeg |
+| История | Просмотр загрузок и повторный выбор ссылки |
+| Интерфейс | Русский и английский языки; drag and drop при установленной поддержке |
 
-    # UI
-    ttk.Label(window, text="FFmpeg не найден. Загрузка...", font=("Arial", 11)).pack(pady=10)
+## Установка
 
-    self.progress_var = tk.DoubleVar(value=0)
-    progress = ttk.Progressbar(window, variable=self.progress_var, maximum=100, length=350)
-    progress.pack(pady=5)
+### Готовая версия для Windows
 
-    status_label = ttk.Label(window, text="Подключение...", font=("Arial", 9))
-    status_label.pack(pady=5)
+1. Скачайте последнюю сборку со страницы [Releases](../../releases/latest).
+2. Запустите `YouTubeMusicDownloader.exe`.
+3. При необходимости согласитесь на автоматическую загрузку FFmpeg.
 
-    self.download_window = window
-    ui_events = queue.Queue()
+### Запуск из исходников
 
-    def process_events():
-        while True:
-            try:
-                event, value = ui_events.get_nowait()
-            except queue.Empty:
-                break
+Требуются Python 3.8 или новее и Windows 10/11.
 
-            if event == "status":
-                status_label.config(text=value)
-            elif event == "progress":
-                self.progress_var.set(value)
-            elif event == "finished":
-                self._finish_download(window, value, callback)
-                return
+```powershell
+git clone https://github.com/lubadpap-cmyk/youtube-music-downloader.git
+cd youtube-music-downloader
+python -m pip install -r requirements.txt
+python main.py
+```
 
-        if window.winfo_exists():
-            window.after(50, process_events)
+Для преобразования аудио нужен FFmpeg. Приложение предложит скачать его при запуске; также можно установить FFmpeg отдельно и добавить его в `PATH`.
 
-    # Запускаем загрузку в фоне
-    def download_thread():
-        success = self._download_with_progress(
-            status_callback=lambda text: ui_events.put(("status", text)),
-            progress_callback=lambda value: ui_events.put(("progress", value)),
-        )
-        ui_events.put(("finished", success))
+## Сборка
 
-    window.protocol("WM_DELETE_WINDOW", lambda: None)
-    window.after(50, process_events)
-    threading.Thread(target=download_thread, daemon=True).start()
+```powershell
+python -m pip install -r requirements-dev.txt
+python build_exe.py
+```
 
-def _download_with_progress(self, status_callback=None, progress_callback=None):
-    """Загружает ffmpeg с обновлением прогресса"""
-    if status_callback:
-        status_callback("Скачивание FFmpeg (~80 MB)...")
-    return self._download_and_install(progress_callback, status_callback)
+Готовый файл появится в `dist\YouTubeMusicDownloader.exe`. В собранной версии для обновления yt-dlp скачайте новую сборку со страницы [Releases](../../releases/latest).
 
-def _download_and_install(self, progress_callback=None, status_callback=None):
-    """Скачивает архив и устанавливает только ffmpeg.exe."""
-    temp_zip = None
-    temp_exe = None
-    try:
-        import tempfile
+## Папка загрузок
 
-        self.target_dir.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(suffix='.zip', delete=False) as temp:
-            temp_zip = temp.name
+По умолчанию файлы сохраняются в:
 
-        # Загружаем с прогрессом
-        def download_progress(block_num, block_size, total_size):
-            if total_size > 0 and progress_callback:
-                downloaded = block_num * block_size
-                percent = min(100, (downloaded / total_size) * 100)
-                progress_callback(percent)
+```text
+%USERPROFILE%\Music\YouTube-Downloads
+```
 
-        urllib.request.urlretrieve(
-            self.FFMPEG_URL,
-            temp_zip,
-            reporthook=download_progress
-        )
+Папку можно изменить в приложении. Если включена организация по исполнителю и альбому, файлы раскладываются по соответствующим подпапкам.
 
-        if status_callback:
-            status_callback("Распаковка...")
-        with zipfile.ZipFile(temp_zip, 'r') as zip_ref:
-            for member in zip_ref.infolist():
-                parts = member.filename.replace('\\', '/').split('/')
-                if member.is_dir() or '..' in parts or parts[-2:] != ['bin', 'ffmpeg.exe']:
-                    continue
+## Решение проблем
 
-                with zip_ref.open(member, 'r') as source:
-                    with tempfile.NamedTemporaryFile(
-                        dir=self.target_dir,
-                        prefix='.ffmpeg-',
-                        suffix='.exe',
-                        delete=False,
-                    ) as temp:
-                        temp_exe = temp.name
-                        shutil.copyfileobj(source, temp)
+### FFmpeg не найден
 
-                os.replace(temp_exe, self.ffmpeg_path)
-                temp_exe = None
-                if progress_callback:
-                    progress_callback(100)
-                return True
+Перезапустите приложение и согласитесь на автоматическую установку либо установите FFmpeg вручную. Для ручной установки положите `ffmpeg.exe` рядом с приложением или добавьте его в `PATH`.
 
-        raise RuntimeError("В архиве не найден bin/ffmpeg.exe")
+### Ошибка 403 или видео не загружается
 
-    except Exception as e:
-        print(f"Ошибка загрузки FFmpeg: {e}")
-        return False
-    finally:
-        for temp_path in (temp_zip, temp_exe):
-            if temp_path and Path(temp_path).exists():
-                Path(temp_path).unlink()
+Обновите yt-dlp в окружении, из которого запускаете исходники:
 
-def _finish_download(self, window, success, callback):
-    """Завершает загрузку"""
-    window.destroy()
+```powershell
+python -m pip install --upgrade yt-dlp
+```
 
-    if success:
-        messagebox.showinfo("✅ Успех", "FFmpeg успешно загружен!")
-    else:
-        messagebox.showerror(
-            "❌ Ошибка",
-            "Не удалось загрузить FFmpeg автоматически.\n\n"
-            "Пожалуйста, скачайте вручную:\n"
-            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip\n\n"
-            "И распакуйте ffmpeg.exe в папку с программой."
-        )
+Для готовой `.exe` скачайте актуальную сборку из [Releases](../../releases/latest).
 
-    if callback:
-        callback(success)
+## Документы проекта
 
-def _download_in_background(self, callback):
-    """Загружает без GUI"""
-    def download_thread():
-        success = self._download_and_install()
-        if callback:
-            callback(success)
+- [Участие в разработке](CONTRIBUTING.md)
+- [Политика безопасности](SECURITY.md)
+- [История изменений](CHANGELOG.md)
+- [Лицензия MIT](LICENSE)
 
-    threading.Thread(target=download_thread, daemon=True).start()
-
-def get_ffmpeg_path(self):
-    """Возвращает путь к ffmpeg или 'ffmpeg' если в PATH"""
-    if self.ffmpeg_path.exists():
-        return str(self.ffmpeg_path)
-
-    # Проверяем PATH
-    import subprocess
-    try:
-        result = subprocess.run(['ffmpeg', '-version'], capture_output=True, timeout=2)
-        if result.returncode == 0:
-            return 'ffmpeg'
-    except (OSError, subprocess.SubprocessError):
-        pass
-
-    return str(self.ffmpeg_path) if self.ffmpeg_path.exists() else 'ffmpeg'
-def check_and_install_ffmpeg(parent_window=None, callback=None): """ Проверяет ffmpeg и предлагает установить если нет Возвращает True если ffmpeg доступен, False если нет """ manager = FFmpegManager()
-
-if manager.is_installed():
-    if callback:
-        callback(True)
-    return True
-
-# Спрашиваем пользователя
-if parent_window:
-    result = messagebox.askyesno(
-        "📥 Требуется FFmpeg",
-        "Для работы программы нужен FFmpeg (~80 MB).\n\n"
-        "Скачать и установить автоматически?\n\n"
-        "(FFmpeg необходим для конвертации видео в MP3)"
-    )
-
-    if result:
-        manager.download_ffmpeg(parent_window, callback)
-        return None  # Асинхронно
-    else:
-        messagebox.showwarning(
-            "⚠️ Предупреждение",
-            "Без FFmpeg скачивание не будет работать.\n\n"
-            "Вы можете скачать FFmpeg позже:\n"
-            "https://www.gyan.dev/ffmpeg/builds/"
-        )
-        if callback:
-            callback(False)
-        return False
-else:
-    # Без GUI - пробуем фоновую загрузку
-    manager.download_ffmpeg(None, callback)
-    return None
-if name == "main": # Тест root = tk.Tk() root.withdraw() check_and_install_ffmpeg(root, lambda s: print(f"Результат: {s}")) root.mainloop()
+> Используйте программу в соответствии с применимыми законами, условиями платформы и правами авторов контента.
