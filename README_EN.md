@@ -6,9 +6,9 @@
 
 Search, playlists, a download queue, album artwork, and metadata in one simple interface.
 
-[Download](https://github.com/lubadpap-cmyk/youtube-music-downloader/releases/latest) · [Features](#features) · [Installation](#installation) · [Build](#build) · [Русский](README.md)
+[Download](../../releases/latest) · [Features](#features) · [Installation](#installation) · [Build](#build) · [Русский](README.md)
 
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://python.org)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://python.org)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4.svg)](https://www.microsoft.com/windows)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -42,22 +42,22 @@ Search, playlists, a download queue, album artwork, and metadata in one simple i
 
 ### Windows release
 
-1. Download the latest build from [Releases](https://github.com/lubadpap-cmyk/youtube-music-downloader/releases/latest).
+1. Download the latest build from [Releases](../../releases/latest).
 2. Run `YouTubeMusicDownloader.exe`.
 3. If prompted, allow the app to download FFmpeg.
 
 ### Run from source
 
-Python 3.8 or newer and Windows 10/11 are required.
+Python 3.10 or newer and Windows 10/11 are required.
+
+Run in the project directory
 
 ```powershell
-git clone https://github.com/lubadpap-cmyk/youtube-music-downloader.git
-cd youtube-music-downloader
 python -m pip install -r requirements.txt
 python main.py
 ```
 
-FFmpeg is required to convert audio. The app can offer to download the essentials build from Gyan, a Windows build source linked by FFmpeg's download page (about 35 MB), and verifies its SHA-256 checksum before installation. The small 7-Zip extractor is downloaded from the official 7-Zip GitHub release and is also SHA-256 verified.
+Use a writable folder on Windows x64. The installer checks SHA-256 for Gyan FFmpeg 9.1, FFprobe and yt-dlp. Python reads the ZIP directly. Some videos require Node.js on PATH.
 
 ## Build
 
@@ -66,7 +66,7 @@ python -m pip install -r requirements-dev.txt
 python build_exe.py
 ```
 
-The executable is created at `dist\YouTubeMusicDownloader.exe`. To update yt-dlp in a packaged build, download the latest app release.
+The executable is created at `dist\YouTubeMusicDownloader.exe`. Keep the tools directory next to the executable. Use Update yt-dlp in the app for both source and packaged versions.
 
 ## Download location
 
@@ -80,19 +80,7 @@ Change the folder in the app. When artist/album organization is enabled, downloa
 
 ## Troubleshooting
 
-### FFmpeg not found
-
-Restart the app and accept the automatic installation prompt, or download the essentials build from [FFmpeg's Windows builds page](https://www.gyan.dev/ffmpeg/builds/). The app checks the archive's SHA-256 before installation. You can place `ffmpeg.exe` next to the app or add it to `PATH`.
-
-### Error 403 or a video will not download
-
-When running from source, update yt-dlp in the same Python environment:
-
-```powershell
-python -m pip install --upgrade yt-dlp
-```
-
-For the packaged `.exe`, download the latest build from [Releases](https://github.com/lubadpap-cmyk/youtube-music-downloader/releases/latest).
+Use Install tools to repair missing or damaged files. Check the Log tab for details. Update yt-dlp checks the latest stable GitHub release and verifies SHA-256 before replacing the executable.
 
 ## Project documents
 
