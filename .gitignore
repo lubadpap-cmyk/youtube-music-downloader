@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.spec
+build/
+dist/
+tools/
+.venv/
+cookies.txt
+*.part
+
+settings.json
+history.json
+*.log
+.env
+.env.*
+GitHub-Ready/
