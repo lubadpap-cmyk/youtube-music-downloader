@@ -8,7 +8,7 @@
 
 [Скачать](../../releases/latest) · [Возможности](#возможности) · [Установка](#установка) · [Сборка](#сборка) · [English](README_EN.md)
 
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://python.org)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://python.org)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4.svg)](https://www.microsoft.com/windows)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -48,16 +48,16 @@
 
 ### Запуск из исходников
 
-Требуются Python 3.8 или новее и Windows 10/11.
+Требуются Python 3.10 или новее и Windows 10/11.
+
+В папке проекта выполните
 
 ```powershell
-git clone https://github.com/lubadpap-cmyk/youtube-music-downloader.git
-cd youtube-music-downloader
 python -m pip install -r requirements.txt
 python main.py
 ```
 
-Для преобразования аудио нужен FFmpeg. Приложение предложит скачать essentials-сборку с сайта Gyan, который указан на странице загрузок FFmpeg (около 35 МБ), и автоматически сверит SHA-256 перед установкой. Небольшой распаковщик 7-Zip загружается из официального GitHub-релиза и тоже проверяется по SHA-256.
+Для Windows x64 нужна папка с правом записи. Приложение предложит загрузить [FFmpeg 9.1 от Gyan](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) и [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases). Файлы проверяются по SHA-256. Для чтения ZIP используется Python. Для некоторых видео требуется Node.js в PATH.
 
 ## Сборка
 
@@ -66,7 +66,14 @@ python -m pip install -r requirements-dev.txt
 python build_exe.py
 ```
 
-Готовый файл появится в `dist\YouTubeMusicDownloader.exe`. В собранной версии для обновления yt-dlp скачайте новую сборку со страницы [Releases](../../releases/latest).
+Готовый файл появится в `dist\YouTubeMusicDownloader.exe`. Если рядом с исходниками есть проверенные компоненты, сборщик копирует их в `dist/tools`.
+
+## Управление
+
+- Перетащите ссылку или файл `.url` в окно. В режиме YouTube Music поиск идёт по песням.
+- Для ссылок с видео и плейлистом выберите один трек или весь список. Режим «Плейлист» обрабатывает весь список.
+- Во вкладке очереди можно менять порядок и удалять ожидающие треки. Отмена останавливает текущую задачу и возвращает прерванный трек в очередь. Очередь хранится до закрытия программы.
+- Настройки и последние 50 записей истории сохраняются в `%USERPROFILE%/.yt-music-downloader`. Изменения настроек во время загрузки применяются к следующему запуску очереди.
 
 ## Папка загрузок
 
@@ -82,17 +89,11 @@ python build_exe.py
 
 ### FFmpeg не найден
 
-Перезапустите приложение и согласитесь на автоматическую установку либо скачайте essentials-сборку со [страницы сборок FFmpeg для Windows](https://www.gyan.dev/ffmpeg/builds/). Приложение сверяет SHA-256 архива перед установкой. Для ручной установки положите `ffmpeg.exe` рядом с приложением или добавьте его в `PATH`.
+Нажмите «Установить компоненты». Используются только файлы из папки `tools` рядом с программой. Не подменяйте их вручную.
 
-### Ошибка 403 или видео не загружается
+### Ошибка загрузки
 
-Обновите yt-dlp в окружении, из которого запускаете исходники:
-
-```powershell
-python -m pip install --upgrade yt-dlp
-```
-
-Для готовой `.exe` скачайте актуальную сборку из [Releases](../../releases/latest).
+Посмотрите вкладку «Журнал». Кнопка «Обновить yt-dlp» проверяет последний стабильный релиз GitHub и сверяет SHA-256 перед заменой. Она работает в EXE и в исходниках. Обновление не гарантирует доступность конкретного ролика.
 
 ## Документы проекта
 
