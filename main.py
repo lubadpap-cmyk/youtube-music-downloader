@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from downloader import DATA, Cancelled, YouTubeMusicDownloader, parse_link, read, save, track
+from downloader import DATA, Cancelled, YouTubeMusicDownloader, parse_link, read, save, track, library_ids
 from locales import translate
 
 try:
@@ -19,7 +19,7 @@ except (ImportError, OSError):
 TITLE = 'YouTube Music Downloader'
 MODES = ['YouTube', 'YouTube Music', 'Playlist']
 RATES = ['128', '192', '256', '320']
-DEFAULTS = dict(lang='ru', mode=0, quality='192', normalize=False, sort=True,
+DEFAULTS = dict(lang='ru', mode=0, quality='192', normalize=False, sort=True, dark=False,
                 folder=str(Path.home() / 'Music' / 'YouTube-Downloads'))
 
 
@@ -57,13 +57,32 @@ def settings(data):
     return config
 
 
+def queue_rows(rows, seen=None, quality=None):
+    seen = set() if seen is None else set(seen)
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get('url'), str):
+            continue
+        video, _ = parse_link(row['url'])
+        if not video or video in seen:
+            continue
+        seen.add(video)
+        rate = quality or row.get('quality')
+        yield dict(url=track(video, 'music.youtube.com' in row['url']),
+                   title=str(row.get('title') or ''), artist=str(row.get('artist') or ''),
+                   quality=rate if rate in RATES else '192')
+
+
 class YouTubeMusicDownloaderApp:
     def __init__(self, root, data=DATA):
         self.root, self.data = root, data
-        self.worker = YouTubeMusicDownloader()
+        self.worker = YouTubeMusicDownloader(data=data)
         self.events = queue.Queue()
         self.busy = self.ready = self.closing = False
-        self.jobs = []
+        self.jobs = list(queue_rows(read(data / 'queue.json', [])))
+        self.active = []
+        self.direct = []
+        self.style = ttk.Style(root)
+        self.light_theme = self.style.theme_use()
         self.results = []
         self.history = [x for x in read(data / 'history.json', []) if isinstance(x, dict) and x.get('url')][-50:]
         self.logs = []
@@ -77,7 +96,7 @@ class YouTubeMusicDownloaderApp:
         self.status = tk.StringVar(root)
         root.title(TITLE)
         root.geometry('950x700')
-        root.minsize(820, 560)
+        root.minsize(820, 600)
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.build()
         root.after(60, self.poll)
@@ -94,6 +113,35 @@ class YouTubeMusicDownloaderApp:
             save(self.data / 'settings.json', self.config())
         except OSError as exc:
             self.log(f"{self.t('Settings could not be saved')} · {exc}")
+
+    def theme(self):
+        dark = self.var['dark'].get()
+        style = self.style
+        bg, panel, fg, hover, accent = '#171b23', '#252c38', '#f1f4fa', '#39475e', '#3567c5'
+        if dark and 'night' not in style.theme_names():
+            style.theme_create('night', parent='clam')
+        style.theme_use('night' if dark else self.light_theme)
+        if dark:
+            style.configure('.', background=bg, foreground=fg, fieldbackground=panel,
+                            troughcolor=panel, bordercolor=hover, lightcolor=hover,
+                            darkcolor=hover, arrowcolor=fg, selectbackground=accent,
+                            selectforeground=fg, insertcolor=fg)
+            style.map('.', foreground=[('disabled', '#939fb3')])
+            for name in ('TButton', 'TNotebook.Tab', 'Treeview.Heading', 'TCombobox'):
+                style.configure(name, background=panel, padding=5)
+                style.map(name, background=[('selected', accent), ('active', hover), ('!disabled', panel)],
+                          foreground=[('disabled', '#939fb3'), ('!disabled', fg)])
+            for name in ('TCheckbutton', 'TRadiobutton'):
+                style.map(name, background=[('active', hover)], indicatorbackground=[('selected', accent), ('!selected', panel)])
+            for name in ('TEntry', 'TCombobox'):
+                style.map(name, fieldbackground=[('readonly', panel)], foreground=[('readonly', fg)])
+            style.configure('Treeview', background=panel, rowheight=26)
+            style.map('Treeview', background=[('selected', accent)], foreground=[('selected', fg)])
+            style.configure('Horizontal.TProgressbar', background=accent)
+        self.root.configure(background=bg if dark else 'SystemButtonFace')
+        self.log_box.configure(background=panel if dark else 'white', foreground=fg if dark else 'black')
+        for key, color in [('background', panel if dark else 'white'), ('foreground', fg if dark else 'black')]:
+            self.root.option_add('*TCombobox*Listbox.' + key, color)
 
     def build(self, event=None):
         t = self.t
@@ -125,6 +173,8 @@ class YouTubeMusicDownloaderApp:
         lang.pack(side='right', padx=3)
         lang.bind('<<ComboboxSelected>>', self.build)
         self.update_button = button(top, 'Update yt-dlp', self.update)
+        ttk.Checkbutton(top, text=t('Dark theme'), variable=self.var['dark'],
+                        command=self.theme).pack(side='right', padx=10)
         source = row()
         for i, label in enumerate(MODES):
             ttk.Radiobutton(source, text=t(label), variable=self.var['mode'], value=i).pack(side='left', padx=6)
@@ -132,6 +182,7 @@ class YouTubeMusicDownloaderApp:
         self.url_entry = entry(link, 'Link', self.url)
         self.url_entry.bind('<Return>', lambda e: self.submit(True))
         button(link, 'Paste', self.paste)
+        self.preview_buttons = [button(link, 'Preview', self.preview)]
         button(link, 'Add to queue', lambda: self.submit(False))
         self.run_button = button(link, 'Download', lambda: self.submit(True))
         try:
@@ -173,6 +224,7 @@ class YouTubeMusicDownloaderApp:
                 button(bar, 'Add to queue', lambda n=i: self.select(n, True))
             if i < 3:
                 button(bar, 'Use link', lambda n=i: self.select(n, False))
+                self.preview_buttons.append(button(bar, 'Preview', lambda n=i: self.preview(n)))
             if i != 1:
                 button(bar, 'Clear', lambda n=i: self.clear(n))
             scroll = ttk.Scrollbar(tab)
@@ -194,6 +246,7 @@ class YouTubeMusicDownloaderApp:
         self.cancel_button = button(bottom, 'Cancel', self.cancel)
         ttk.Progressbar(bottom, variable=self.percent, maximum=100, length=180).pack(side='left', padx=6)
         ttk.Label(bottom, textvariable=self.status).pack(side='left', fill='x', expand=True)
+        self.theme()
         self.refresh()
         self.show_logs()
         self.controls()
@@ -201,11 +254,17 @@ class YouTubeMusicDownloaderApp:
             self.status.set(t('Ready' if self.ready else 'Checking tools…'))
 
     def controls(self):
-        for b in [self.run_button, self.queue_button, self.search_button]:
+        for b in [self.run_button, self.queue_button, self.search_button, *self.preview_buttons]:
             b.configure(state='normal' if self.ready and not self.busy else 'disabled')
         self.cancel_button.configure(state='normal' if self.busy == 'media' else 'disabled')
         self.update_button.configure(text=self.t('Update yt-dlp' if self.ready else 'Install tools'),
                                      state='disabled' if self.busy else 'normal')
+
+    def save_queue(self):
+        try:
+            save(self.data / 'queue.json', self.active + self.direct + self.jobs)
+        except OSError as exc:
+            self.error(exc)
 
     def refresh(self):
         self.tabs.tab(0, text=f"{self.t('Queue')} ({len(self.jobs)})")
@@ -355,6 +414,24 @@ class YouTubeMusicDownloaderApp:
             self.closing = True
             self.cancel()
 
+    def preview(self, tab=None):
+        url = self.url.get().strip()
+        if tab is not None:
+            selection = self.tables[tab].selection()
+            if not selection:
+                self.status.set(self.t('Select a track'))
+                return
+            url = [self.jobs, self.results, self.history[::-1]][tab][int(selection[0])]['url']
+        video, _ = parse_link(url)
+        if not video:
+            self.status.set(self.t('Enter a YouTube link'))
+            return
+        target = track(video, 'music.youtube.com' in url)
+        playing = self.t('Playing preview · up to 30 seconds')
+        self.launch('Loading preview…',
+                    lambda: self.worker.preview(target, lambda: self.post(self.status.set, playing)),
+                    lambda _: self.status.set(self.t('Ready')))
+
     def search(self):
         query = self.query.get().strip()
         if not query:
@@ -398,11 +475,20 @@ class YouTubeMusicDownloaderApp:
         self.launch('Reading playlist…', lambda: self.worker.entries(playlist, mode == 1, True), confirm)
 
     def enqueue(self, rows, now=False, quality=None):
-        items = [dict(row, quality=quality or self.var['quality'].get()) for row in rows]
+        seen = {parse_link(job['url'])[0] for job in self.active + self.direct + self.jobs}
+        items = list(queue_rows(rows, seen, quality or self.var['quality'].get()))
+        if len(items) < len(rows):
+            message = f"{self.t('Already queued')} · {len(rows)-len(items)}"
+            self.log(message)
+            if not self.busy:
+                self.status.set(message)
+        if not items:
+            return
         if now:
             self.download(items, False)
         else:
             self.jobs.extend(items)
+            self.save_queue()
             self.refresh()
             self.tabs.select(0)
 
@@ -440,6 +526,7 @@ class YouTubeMusicDownloaderApp:
             for i in (selected if delta < 0 else reversed(selected)):
                 self.jobs[i], self.jobs[i+delta] = self.jobs[i+delta], self.jobs[i]
         self.refresh()
+        self.save_queue()
         if delta:
             self.tables[0].selection_set([str(i+delta) for i in selected])
 
@@ -451,6 +538,7 @@ class YouTubeMusicDownloaderApp:
         if messagebox.askyesno(TITLE, self.t('Clear queue?' if not n else 'Clear history?')):
             if n == 0:
                 self.jobs.clear()
+                self.save_queue()
             else:
                 self.history.clear()
                 save(self.data / 'history.json', [])
@@ -466,58 +554,89 @@ class YouTubeMusicDownloaderApp:
         if self.busy or not self.ready:
             return
         config = self.config()
-        completed = errors = 0
+        completed = errors = skipped = 0
+        library = None
+        if not queued:
+            self.direct = items
 
         def next_item():
             nonlocal completed, errors
             if not items:
-                self.status.set(f"{self.t('Saved')} · {completed-errors}    {self.t('Failed')} · {errors}")
+                self.status.set(f"{self.t('Saved')} · {completed-errors-skipped}    "
+                                f"{self.t('Already saved')} · {skipped}    {self.t('Failed')} · {errors}")
                 if errors:
                     self.tabs.select(3)
                 return
             item = items.pop(0)
+            self.active = [item]
+            self.save_queue()
             if queued:
                 self.refresh()
             label = item.get('title') or item['url']
 
-            def progress(value):
+            def progress(value, speed=None, eta=None):
                 self.percent.set(value)
                 stage = self.t('Converting' if value >= 95 else 'Downloading')
-                self.status.set(f'{completed+1}/{completed+1+len(items)} · {stage} {value}% · {label}')
+                details = ''
+                if speed is not None:
+                    details += f' · {speed/1048576:.2f} {self.t("MiB/s")}'
+                if eta is not None:
+                    details += f' · {self.t("Remaining")} {duration(eta)}'
+                self.status.set(f'{completed+1}/{completed+1+len(items)} · {stage} {value}%{details} · {label}')
 
             def finish(row=None, error=None):
-                nonlocal completed, errors
+                nonlocal completed, errors, skipped
+                self.active = []
                 if isinstance(error, Cancelled):
-                    if queued or items:
-                        self.jobs[:0] = [item] if queued else [item, *items]
+                    self.jobs[:0] = [item, *self.direct]
+                    self.direct = []
+                    self.save_queue()
                     self.refresh()
                     self.percent.set(0)
                     self.status.set(self.t('Cancelled'))
                     return
                 completed += 1
-                if error:
+                duplicate = not error and row.get('skipped')
+                if duplicate:
+                    skipped += 1
+                    self.log(f"{self.t('Already saved')} · {row['path']}")
+                    self.percent.set(0)
+                elif error:
                     errors += 1
                     self.percent.set(0)
                     self.log(f"{self.t('Error')} · {label}\n{self.t(str(error))}")
                     row = dict(url=item['url'], title=label, success=False, date=datetime.now().isoformat())
                 else:
                     self.log(f"{self.t('Saved')} · {row['path']}")
-                self.history = [h for h in self.history if h['url'] != row['url']][-49:] + [row]
-                try:
-                    save(self.data / 'history.json', self.history)
-                except OSError as exc:
-                    self.error(exc)
+                if not duplicate:
+                    self.history = [h for h in self.history if h['url'] != row['url']][-49:] + [row]
+                    try:
+                        save(self.data / 'history.json', self.history)
+                    except OSError as exc:
+                        self.error(exc)
+                self.save_queue()
                 self.refresh()
                 if self.worker.stop.is_set():
                     if not queued:
                         self.jobs[:0] = items
+                        self.direct = []
+                        self.save_queue()
                         self.refresh()
                     self.status.set(self.t('Cancelled'))
                 elif not self.closing:
                     next_item()
 
             def work():
-                return self.worker.download_music(item, config, lambda value: self.post(progress, value))
+                nonlocal library
+                if library is None:
+                    library = library_ids(config['folder'], self.worker.stop, self.data)
+                video = parse_link(item['url'])[0]
+                path = library.get(video)
+                if path and path.is_file() and path.stat().st_size:
+                    return dict(skipped=True, path=str(path))
+                row = self.worker.download_music(item, config, lambda *args: self.post(progress, *args))
+                library[video] = Path(row['path'])
+                return row
             self.launch('Downloading', work, finish, failed=lambda exc: finish(error=exc))
             if self.busy:
                 progress(0)

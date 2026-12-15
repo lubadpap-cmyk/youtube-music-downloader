@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import main
-from downloader import parse_link, Cancelled, YouTubeMusicDownloader
+from downloader import parse_link, Cancelled, YouTubeMusicDownloader, transfer_stats, read
 from ffmpeg_manager import verify, FFmpegManager
 
 
@@ -96,6 +96,88 @@ class Tests(unittest.TestCase):
         a.start_queue()
         self.assertEqual(len(a.jobs), 1)
         self.assertEqual(a.status.get(), 'Cancelled')
+
+    def test_clean_names_and_database(self):
+        import json
+        from downloader import library_ids
+        library = self.folder / 'Music'
+        data = self.folder / 'local'
+        d = YouTubeMusicDownloader(data=data)
+        settings = dict(folder=str(library), sort=False, normalize=False)
+        work_dirs = []
+
+        def produce(args, receive):
+            work = Path(args[args.index('-P') + 1])
+            work_dirs.append(work)
+            self.assertFalse(work.is_relative_to(library))
+            self.assertNotIn('%(id)', args[args.index('-o') + 1])
+            path = work / 'Кино - Хочу перемен.mp3'
+            path.write_bytes(b'audio')
+            receive(json.dumps(dict(filepath=str(path))))
+
+        with patch.object(d, 'run', produce):
+            for video in ('abcdefghijk', '12345678901'):
+                d.download_music(dict(url='https://youtu.be/' + video, quality='192'),
+                                 settings, lambda *_: None)
+        self.assertTrue(all(not w.exists() for w in work_dirs))
+        self.assertEqual(sorted(p.name for p in library.iterdir()),
+                         ['Кино - Хочу перемен (2).mp3', 'Кино - Хочу перемен.mp3'])
+        self.assertTrue((data / 'library.sqlite3').is_file())
+        indexed = library_ids(library, d.stop, data)
+        self.assertEqual(indexed['abcdefghijk'].name, 'Кино - Хочу перемен.mp3')
+        indexed['abcdefghijk'].rename(library / 'renamed.mp3')
+        indexed['12345678901'].unlink()
+        self.assertEqual(library_ids(library, d.stop, data), {'abcdefghijk': library / 'renamed.mp3'})
+
+    def test_speed(self):
+        self.assertEqual(transfer_stats('P 50.0%|1048576.0|65'), (45, 1048576, 65))
+        self.assertEqual(transfer_stats('PNA|NA|NA'), (0, None, None))
+
+    def test_queue_and_theme(self):
+        root = main.create_root()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        app = main.YouTubeMusicDownloaderApp(root, self.folder)
+        app.var['dark'].set(True)
+        app.theme()
+        app.var['quality'].set('256')
+        app.enqueue([dict(url='https://youtu.be/abcdefghijk'),
+                     dict(url='https://music.youtube.com/watch?v=abcdefghijk')])
+        self.assertEqual(len(app.jobs), 1)
+        app.frame.destroy()
+        restored = main.YouTubeMusicDownloaderApp(root, self.folder)
+        self.assertEqual(restored.style.theme_use(), 'night')
+        self.assertEqual(restored.jobs, app.jobs)
+        self.assertEqual(restored.jobs[0]['quality'], '256')
+        restored.var['dark'].set(False)
+        restored.theme()
+        restored.ready = True
+        restored.var['folder'].set(str(self.folder))
+        path = self.folder / 'song [abcdefghijk].mp3'
+        path.write_bytes(b'test')
+        restored.launch = lambda key, work, done, **kw: done(work())
+        with patch.object(restored.worker, 'download_music') as fetch:
+            restored.start_queue()
+            fetch.assert_not_called()
+            self.assertEqual(read(self.folder/'queue.json', ['missing']), [])
+            path.unlink()
+            fetch.return_value = dict(url=app.jobs[0]['url'], path=str(path), success=True)
+            restored.enqueue(app.jobs, now=True)
+            fetch.assert_called_once()
+
+    def test_preview_cancel(self):
+        d = YouTubeMusicDownloader()
+        import wave
+        def fake_run(args, callback):
+            dest = Path(args[args.index('-P')+1]) / 'preview.wav'
+            with wave.open(str(dest), 'wb') as file:
+                file.setparams((1,2,8000,0,'NONE','NONE'))
+                file.writeframes(bytes(16000))
+        with patch.object(d, 'run', fake_run), patch('downloader.winsound.PlaySound') as audio:
+            with self.assertRaises(Cancelled):
+                d.preview('https://youtu.be/abcdefghijk', d.cancel)
+            audio.assert_called_with(None, 0)
+            self.assertFalse(Path(audio.call_args_list[0].args[0]).exists())
 
     def test_playlist(self):
         d = YouTubeMusicDownloader()

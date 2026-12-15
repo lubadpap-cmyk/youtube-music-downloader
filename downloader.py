@@ -1,9 +1,14 @@
 import json
 import os
 import re
+import shutil
+import sqlite3
+from contextlib import closing
 import subprocess
 import tempfile
 import threading
+import wave
+import winsound
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse, quote_plus
 from datetime import datetime
@@ -56,12 +61,81 @@ def track(video, music):
     return 'https://' + ('music' if music else 'www') + '.youtube.com/watch?v=' + video
 
 
+def file_key(path):
+    info = path.stat()
+    identity = f'{info.st_dev}:{info.st_ino}' if info.st_ino else os.path.normcase(path.absolute())
+    return f'{identity}:{info.st_size}:{info.st_mtime_ns}'
+
+
+def library_ids(folder, stop, data=DATA):
+    found = {}
+    known = {}
+    database = data / 'library.sqlite3'
+    if database.is_file():
+        with closing(sqlite3.connect(database)) as db:
+            known = dict(db.execute('SELECT file_key, video FROM tracks'))
+    for base, dirs, files in os.walk(folder):
+        if stop.is_set():
+            raise Cancelled()
+        dirs[:] = [d for d in dirs if not d.startswith('.yt-work-')]
+        for name in files:
+            if not name.lower().endswith('.mp3'):
+                continue
+            if stop.is_set():
+                raise Cancelled()
+            path = Path(base) / name
+            try:
+                video = known.get(file_key(path)) if known else None
+                if not video:
+                    match = re.search(r'\[([A-Za-z0-9_-]{11})\]$', path.stem)
+                    if match and path.stat().st_size:
+                        video = match[1]
+                if video:
+                    found[video] = path
+            except OSError:
+                continue
+    return found
+
+
+def move_unique(source, target):
+    """Windows rename never replaces an existing file, even during concurrent downloads."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    candidate = target
+    number = 1
+    while True:
+        try:
+            if source.stat().st_dev == target.parent.stat().st_dev:
+                return source.rename(candidate)
+            # Exclusive creation on another drive protects existing tracks.
+            with source.open('rb') as src, candidate.open('xb') as dst:
+                try:
+                    shutil.copyfileobj(src, dst)
+                    dst.flush()
+                except OSError:
+                    dst.close()
+                    candidate.unlink(missing_ok=True)
+                    raise
+            return candidate
+        except FileExistsError:
+            number += 1
+            candidate = target.with_name(f'{target.stem} ({number}){target.suffix}')
+
+
+def transfer_stats(line):
+    percent, speed, eta = line[1:].split('|')
+    value = re.search(r'[\d.]+', percent)
+    rate = float(speed) if re.fullmatch(r'\d+(?:\.\d+)?', speed) else None
+    remaining = int(eta) if eta.isdigit() else None
+    return (min(90, int(float(value[0]) * .9)) if value else 0, rate, remaining)
+
+
 class Cancelled(Exception):
     pass
 
 
 class YouTubeMusicDownloader:
-    def __init__(self, tools=None):
+    def __init__(self, tools=None, data=DATA):
+        self.data = data
         self.tools = tools or FFmpegManager()
         self.stop = threading.Event()
         self.job = Job()
@@ -124,6 +198,24 @@ class YouTubeMusicDownloader:
         self.run(['--flat-playlist', '--dump-json', '--yes-playlist', *limit, '--', target], collect)
         return results
 
+    def preview(self, url, playing):
+        with tempfile.TemporaryDirectory(prefix='yt-preview-') as tmp:
+            self.run(['--no-playlist', '--download-sections', '*0-30',
+                      '-f', 'bestaudio/best', '-x', '--audio-format', 'wav',
+                      '-P', tmp, '-o', 'preview.%(ext)s', '--', url], lambda _: None)
+            if self.stop.is_set():
+                raise Cancelled()
+            path = Path(tmp) / 'preview.wav'
+            with wave.open(str(path), 'rb') as audio:
+                seconds = min(30, audio.getnframes() / audio.getframerate())
+            winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+            try:
+                playing()
+                if self.stop.wait(seconds):
+                    raise Cancelled()
+            finally:
+                winsound.PlaySound(None, 0)
+
     def download_music(self, item, settings, progress):
         folder = Path(settings['folder'])
         folder.mkdir(parents=True, exist_ok=True)
@@ -131,13 +223,13 @@ class YouTubeMusicDownloader:
                   if settings['sort'] else '%(artist,uploader|Unknown)s - ')
         args = ['--no-playlist', '--no-simulate', '--no-overwrites', '--newline',
                 '--progress', '--progress-delta', '0.3',
-                '--progress-template', 'download:P%(progress._percent_str)s',
+                '--progress-template', 'download:P%(progress._percent_str)s|%(progress.speed)s|%(progress.eta)s',
                 '--progress-template', 'postprocess:C%(progress.status)s',
                 '--print', 'after_move:%(.{filepath,title,artist,uploader})j',
                 '-f', 'bestaudio/best', '-x', '--audio-format', 'mp3',
                 '--audio-quality', item['quality'] + 'K', '--embed-metadata',
-                '--embed-thumbnail', '--windows-filenames', '-P', str(folder),
-                '-o', prefix + '%(title)s [%(id)s].%(ext)s']
+                '--embed-thumbnail', '--windows-filenames',
+                '-o', prefix + '%(title)s.%(ext)s']
         if settings['normalize']:
             args += ['--postprocessor-args', 'ExtractAudio+ffmpeg_o:-af loudnorm=I=-16:TP=-1.5:LRA=11']
         result = {}
@@ -147,15 +239,27 @@ class YouTubeMusicDownloader:
                 result.update(json.loads(line))
             elif line.startswith('C'):
                 progress(95)
-            elif match := re.match(r'P\s*([\d.]+)%', line):
-                progress(min(90, int(float(match[1]) * .9)))
+            elif line.startswith('P') and line.count('|') == 2:
+                progress(*transfer_stats(line))
 
         # Only move a finished file to the library. Cancellation discards partial conversions.
-        with tempfile.TemporaryDirectory(dir=folder, prefix='.yt-work-') as work:
-            self.run(args + ['-P', 'temp:' + work, '--', item['url']], receive)
-        path = Path(result.get('filepath') or '')
-        if path.suffix.lower() != '.mp3' or not path.is_file() or not path.stat().st_size:
-            raise RuntimeError('No MP3 produced')
+        with tempfile.TemporaryDirectory(prefix='yt-work-') as work:
+            self.run(args + ['-P', work, '--', item['url']], receive)
+            if self.stop.is_set():
+                raise Cancelled()
+            source = Path(result.get('filepath') or '').resolve()
+            if source.suffix.lower() != '.mp3' or not source.is_file() or not source.stat().st_size:
+                raise RuntimeError('No MP3 produced')
+            target = folder / source.relative_to(Path(work).resolve())
+            video, _ = parse_link(item['url'])
+            if video:
+                self.data.mkdir(parents=True, exist_ok=True)
+                with closing(sqlite3.connect(self.data / 'library.sqlite3')) as db, db:
+                    db.execute('CREATE TABLE IF NOT EXISTS tracks (file_key TEXT PRIMARY KEY, video TEXT NOT NULL)')
+                    path = move_unique(source, target)
+                    db.execute('INSERT OR REPLACE INTO tracks VALUES (?, ?)', (file_key(path), video))
+            else:
+                path = move_unique(source, target)
         progress(100)
         return dict(url=item['url'], title=result.get('title') or path.stem,
                     artist=result.get('artist') or result.get('uploader') or '',

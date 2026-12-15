@@ -1,5 +1,10 @@
 """English labels also serve as stable translation keys."""
 RU = {
+    'Dark theme': 'Тёмная тема', 'Preview': 'Послушать',
+    'Loading preview…': 'Загружаю фрагмент…',
+    'Playing preview · up to 30 seconds': 'Воспроизведение · до 30 секунд',
+    'Remaining': 'Осталось', 'MiB/s': 'МиБ/с',
+    'Already queued': 'Уже в очереди', 'Already saved': 'Уже скачано',
     'Paste': 'Вставить', 'Add to queue': 'В очередь', 'Download': 'Скачать',
     'Start queue': 'Запустить очередь', 'Cancel': 'Отменить', 'Search': 'Поиск',
     'Link': 'Ссылка', 'Playlist': 'Плейлист', 'Folder': 'Папка', 'Browse': 'Выбрать',

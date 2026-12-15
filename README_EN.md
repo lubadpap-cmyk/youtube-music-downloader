@@ -68,6 +68,12 @@ python build_exe.py
 
 The executable is created at `dist\YouTubeMusicDownloader.exe`. Keep the tools directory next to the executable. Use Update yt-dlp in the app for both source and packaged versions.
 
+## Playback and queue
+
+Preview plays up to 30 seconds from a link or a selected result, queue entry or history item. Cancel stops playback. The temporary clip is removed afterwards. Preview requires an internet connection.
+
+The dark theme and pending queue survive restarts. Choose Start queue to resume. Transfer speed and estimated remaining download time appear when available. Duplicate checks use YouTube IDs in the queue and a local SQLite database in `%USERPROFILE%/.yt-music-downloader/library.sqlite3`. Older [ID].mp3 filenames are still recognized within the selected folder and subfolders. Conversion runs in `%TEMP%`. New filenames omit IDs and use numbered suffixes for collisions.
+
 ## Download location
 
 By default, files are saved to:
